@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: paw-v0-1-alpha
+Version: 0.1.0a1
+Summary: PAW V0.1 Alpha local desktop hub and shared integration compatibility core
+Requires-Python: <3.15,>=3.11
+Requires-Dist: fastapi<1,>=0.115
+Requires-Dist: uvicorn[standard]<1,>=0.30
+Requires-Dist: httpx<1,>=0.27
+Requires-Dist: python-dotenv<2,>=1
+Provides-Extra: dev
+Requires-Dist: pytest<10,>=8; extra == "dev"
