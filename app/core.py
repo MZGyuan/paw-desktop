@@ -60,10 +60,13 @@ class SharedIntegrationCore:
                 );
                 CREATE TABLE IF NOT EXISTS lifecycle(
                     module_id TEXT PRIMARY KEY, pid INTEGER, started_at TEXT, stopped_at TEXT,
-                    last_status TEXT NOT NULL, last_error TEXT
+                    last_status TEXT NOT NULL, last_error TEXT, last_log_path TEXT
                 );
                 """
             )
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(lifecycle)").fetchall()}
+            if "last_log_path" not in columns:
+                db.execute("ALTER TABLE lifecycle ADD COLUMN last_log_path TEXT")
 
     def seed_modules(self, items: list[dict[str, Any]]) -> None:
         with self._connect() as db:
@@ -88,12 +91,21 @@ class SharedIntegrationCore:
             row = db.execute("SELECT * FROM lifecycle WHERE module_id=?", (module_id,)).fetchone()
         return dict(row) if row else None
 
-    def set_lifecycle(self, module_id: str, *, pid: int | None, status: str, error: str | None = None, stopped: bool = False) -> None:
+    def set_lifecycle(
+        self,
+        module_id: str,
+        *,
+        pid: int | None,
+        status: str,
+        error: str | None = None,
+        log_path: str | None = None,
+        stopped: bool = False,
+    ) -> None:
         with self._connect() as db:
             db.execute(
-                """INSERT INTO lifecycle(module_id,pid,started_at,stopped_at,last_status,last_error) VALUES(?,?,?,?,?,?)
-                ON CONFLICT(module_id) DO UPDATE SET pid=excluded.pid,started_at=CASE WHEN excluded.pid IS NOT NULL THEN excluded.started_at ELSE lifecycle.started_at END,stopped_at=excluded.stopped_at,last_status=excluded.last_status,last_error=excluded.last_error""",
-                (module_id, pid, now() if pid else None, now() if stopped else None, status, error),
+                """INSERT INTO lifecycle(module_id,pid,started_at,stopped_at,last_status,last_error,last_log_path) VALUES(?,?,?,?,?,?,?)
+                ON CONFLICT(module_id) DO UPDATE SET pid=excluded.pid,started_at=CASE WHEN excluded.pid IS NOT NULL THEN excluded.started_at ELSE lifecycle.started_at END,stopped_at=excluded.stopped_at,last_status=excluded.last_status,last_error=excluded.last_error,last_log_path=COALESCE(excluded.last_log_path,lifecycle.last_log_path)""",
+                (module_id, pid, now() if pid else None, now() if stopped else None, status, error, log_path),
             )
 
     def audit(self, event_type: str, module_id: str | None, payload: dict[str, Any], correlation_id: str | None = None) -> str:

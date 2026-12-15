@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from .config import settings
 from .core import SharedIntegrationCore
-from .lifecycle import ModuleLifecycle
+from .lifecycle import ModuleLifecycle, ModuleLifecycleError
 
 
 core = SharedIntegrationCore(settings.database_path)
@@ -22,30 +23,56 @@ core.seed_modules([
     {"module_id": "personal_notes", "name": "个人记录", "base_url": settings.personal_notes_url, "health_path": "/health", "launch_path": "/", "project_path": r"E:\Productivity\Personal_Notes_Studio", "python_path": r"E:\Productivity\Personal_Notes_Studio\.venv\Scripts\python.exe", "entry_path": r"E:\Productivity\Personal_Notes_Studio\run.py", "managed": 1, "enabled": 1, "authorization_domain": "personal_notes", "capabilities": ["memos_adapter", "knowledge_asset_export", "periodic_review", "authorized_grants"]},
     {"module_id": "research", "name": "专题研究", "base_url": settings.research_url, "health_path": "/health", "launch_path": "/", "project_path": r"E:\Productivity\AI_Research_Studio", "python_path": r"E:\Productivity\AI_Research_Studio\.venv\Scripts\python.exe", "entry_path": r"E:\Productivity\AI_Research_Studio\run.py", "managed": 1, "enabled": 1, "authorization_domain": None, "capabilities": ["topic_research", "authorized_personal_notes_import", "reports"]},
     {"module_id": "blog", "name": "Blog", "base_url": settings.blog_url, "health_path": "/health", "launch_path": "/", "project_path": r"E:\Productivity\AI_Blog_Studio", "python_path": r"E:\Productivity\AI_Blog_Studio\.venv\Scripts\python.exe", "entry_path": r"E:\Productivity\AI_Blog_Studio\run.py", "managed": 1, "enabled": 1, "authorization_domain": None, "capabilities": ["author_workspace", "hugo_staging"]},
-    {"module_id": "podcast", "name": "Podcast", "base_url": settings.podcast_url, "health_path": "/health", "launch_path": "/", "project_path": r"E:\Productivity\AI_Podcast_Studio", "python_path": r"E:\Productivity\AI_Podcast_Studio\.venv\Scripts\python.exe", "entry_path": r"E:\Productivity\AI_Podcast_Studio\run.py", "managed": 1, "enabled": 1, "authorization_domain": None, "capabilities": ["recording", "transcript", "export"]},
+    {"module_id": "podcast", "name": "Podcast", "base_url": settings.podcast_url, "health_path": "/api/v1/health", "launch_path": "/", "project_path": r"E:\Productivity\AI_Podcast_Studio", "python_path": r"E:\Productivity\AI_Podcast_Studio\.venv\Scripts\python.exe", "entry_path": r"E:\Productivity\AI_Podcast_Studio\run.py", "managed": 1, "enabled": 1, "authorization_domain": None, "capabilities": ["recording", "transcript", "export"]},
     {"module_id": "knowledge", "name": "个人知识库", "base_url": "http://127.0.0.1:7864", "health_path": "/health", "launch_path": "/", "project_path": r"E:\Productivity\Personal_Knowledge_Studio", "python_path": r"E:\Productivity\Personal_Knowledge_Studio\.venv\Scripts\python.exe", "entry_path": r"E:\Productivity\Personal_Knowledge_Studio\run.py", "managed": 0, "enabled": 0, "authorization_domain": None, "capabilities": ["local_hybrid_retrieval", "rag_fallback"]},
 ])
 lifecycle = ModuleLifecycle(core)
-app = FastAPI(title="PAW V0.1 Alpha", version="0.1.0-alpha", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    lifecycle.shutdown_owned()
+
+
+app = FastAPI(title="PAW V0.1 Alpha", version="0.1.1-alpha", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
 
 
 def request_json(method: str, url: str, **kwargs):
     try:
-        response = httpx.request(method, url, timeout=20, **kwargs)
+        response = httpx.request(method, url, timeout=20, trust_env=False, **kwargs)
         response.raise_for_status()
         return response.json()
     except (httpx.HTTPError, ValueError) as error:
         raise HTTPException(502, f"模块请求失败：{error}") from error
 
 
-@app.on_event("shutdown")
-def shutdown() -> None:
-    lifecycle.shutdown_owned()
+def lifecycle_http_error(error: ModuleLifecycleError, status_code: int = 503) -> HTTPException:
+    return HTTPException(
+        status_code,
+        {
+            "module_id": error.module_id,
+            "message": str(error),
+            "startup_log": str(error.log_path) if error.log_path else None,
+            "retryable": True,
+        },
+    )
+
+
+def ensure_module_available(module_id: str) -> None:
+    module = core.module(module_id)
+    if not module:
+        raise HTTPException(404, "模块不存在")
+    if lifecycle.health(module)["state"] != "available":
+        try:
+            lifecycle.start(module_id)
+        except ModuleLifecycleError as error:
+            raise lifecycle_http_error(error) from error
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "module_id": "paw_desktop", "version": "0.1.0-alpha", "local_only": settings.host in {"127.0.0.1", "localhost"}}
+    return {"status": "ok", "module_id": "paw_desktop", "version": "0.1.1-alpha", "local_only": settings.host in {"127.0.0.1", "localhost"}}
 
 
 @app.get("/api/v1/modules")
@@ -60,16 +87,16 @@ def start_module(module_id: str):
         return lifecycle.start(module_id)
     except KeyError:
         raise HTTPException(404, "模块不存在")
-    except RuntimeError as error:
-        raise HTTPException(409, str(error)) from error
+    except ModuleLifecycleError as error:
+        raise lifecycle_http_error(error, 409) from error
 
 
 @app.post("/api/v1/modules/{module_id}/stop")
 def stop_module(module_id: str):
     try:
         return lifecycle.stop(module_id)
-    except RuntimeError as error:
-        raise HTTPException(409, str(error)) from error
+    except ModuleLifecycleError as error:
+        raise lifecycle_http_error(error, 409) from error
 
 
 @app.get("/api/v1/assets")
@@ -107,12 +134,14 @@ def revoke_personal_notes_grant(grant_id: str, body: dict):
 
 @app.post("/api/v1/research/topics")
 def create_research_topic(body: dict):
+    ensure_module_available("research")
     return request_json("POST", f"{settings.research_url}/api/v1/topics", json={"topic": body.get("topic", "").strip(), "objective": body.get("objective"), "perspectives": body.get("perspectives") or ["engineering"]})
 
 
 @app.post("/api/v1/research/topics/{topic_id}/import-personal-note")
 def import_personal_note(topic_id: str, body: dict):
     # Capability is forwarded once to the existing Research contract, never stored by this hub.
+    ensure_module_available("research")
     result = request_json("POST", f"{settings.research_url}/api/v1/topics/{topic_id}/personal-notes/import", json={"asset_id": body.get("asset_id"), "grant_id": body.get("grant_id")})
     core.audit("shared.personal_notes.import_requested", "research", {"topic_id": topic_id, "asset_id": body.get("asset_id")})
     return result
@@ -120,11 +149,13 @@ def import_personal_note(topic_id: str, body: dict):
 
 @app.get("/api/v1/research/topics")
 def research_topics():
+    ensure_module_available("research")
     return request_json("GET", f"{settings.research_url}/api/v1/topics")
 
 
 @app.get("/api/v1/research/documents")
 def research_documents():
+    ensure_module_available("research")
     return request_json("GET", f"{settings.research_url}/api/v1/documents")
 
 
@@ -180,13 +211,15 @@ HTML = r'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta n
 </main></div><script>
 const pages=['工作台','专题研究','个人记录','个人知识库','Blog','Podcast','周期总结','日常任务','使用反馈','系统设置'];const nav=document.querySelector('#nav');
 nav.innerHTML=pages.map((p,i)=>`<button class="${i?'':'active'}" onclick="showPage('${p}',this)">${p}</button>`).join('');
-function showPage(id,button){document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));document.getElementById(id).classList.add('active');document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));button.classList.add('active');refresh();}
-async function api(url,opt={}){let r=await fetch(url,{headers:{'Content-Type':'application/json'},...opt});let text=await r.text();let body=text?JSON.parse(text):{};if(!r.ok)throw new Error(body.detail||text);return body}
-function statusLabel(s){let map={available:'可用',stopped:'已停止',partial:'部分可用',unavailable:'不可用',failed:'失败'};return map[s]||s}
-async function refresh(){try{let mods=await api('/api/v1/modules');document.querySelector('#modules').innerHTML=mods.map(m=>`<div class="card"><h3>${m.name}</h3><div class="status ${m.health.state}">${statusLabel(m.health.state)}</div><p class="muted">${m.capabilities.join(' · ')}</p><button class="ghost" onclick="openModule('${m.module_id}')">打开</button> ${m.managed?`<button class="ghost" onclick="startModule('${m.module_id}')">启动</button><button class="ghost" onclick="stopModule('${m.module_id}')">停止（仅 PAW 所有）</button>`:''}</div>`).join('');let assets=await api('/api/v1/assets');let opts=assets.filter(x=>x.source_module==='personal_notes').map(x=>`<option value="${x.source_asset_id}">${x.source_asset_id}</option>`).join('')||'<option>请先刷新资产</option>';['asset','grantAsset'].forEach(id=>document.getElementById(id).innerHTML=opts);document.querySelector('#assetList').innerHTML=assets.map(a=>`<div class="card"><b>${a.source_asset_id}</b><br><span class="muted">${a.privacy_level||'unknown'} · ${a.status}</span><br><code>${a.content_hash||''}</code></div>`).join('');let topics=await api('/api/v1/research/topics').catch(()=>[]);document.querySelector('#topics').innerHTML='<table><tr><th>ID</th><th>主题</th><th>状态</th></tr>'+topics.map(x=>`<tr><td><code>${x.id}</code></td><td>${x.topic}</td><td>${x.status}</td></tr>`).join('')+'</table>';let docs=await api('/api/v1/research/documents').catch(()=>[]);document.querySelector('#documents').innerHTML='<table><tr><th>标题</th><th>来源</th><th>说明</th></tr>'+docs.filter(x=>x.source_type==='personal_notes_authorized').map(x=>`<tr><td>${x.title}</td><td>${x.source_type}</td><td>历史授权副本；撤销后不会自动删除，且本 Alpha 不会自动纳入 RAG/导出。</td></tr>`).join('')+'</table>';let feedback=await api('/api/v1/feedback');document.querySelector('#feedbackList').innerHTML=feedback.map(x=>`<div class="card"><b>${x.category}</b> · ${x.status}<br>${x.content}<br><span class="muted">${x.created_at}</span></div>`).join('')}catch(e){console.error(e)}}
-async function startModule(id){try{await api('/api/v1/modules/'+id+'/start',{method:'POST'});refresh()}catch(e){alert(e.message)}} async function stopModule(id){try{await api('/api/v1/modules/'+id+'/stop',{method:'POST'});refresh()}catch(e){alert(e.message)}}
-async function openModule(id){let m=(await api('/api/v1/modules')).find(x=>x.module_id===id);if(m.health.state!=='available'&&m.managed){try{await startModule(id);m=(await api('/api/v1/modules')).find(x=>x.module_id===id)}catch(e){return alert(e.message)}}if(m.health.state==='available')window.open(m.base_url+m.launch_path,'_blank');else alert('模块当前不可用：'+statusLabel(m.health.state))}
-async function syncAssets(){try{await api('/api/v1/assets/personal-notes/sync',{method:'POST'});refresh()}catch(e){alert(e.message)}} async function createTopic(){try{let x=await api('/api/v1/research/topics',{method:'POST',body:JSON.stringify({topic:topic.value,objective:objective.value})});topicId.value=x.id;refresh()}catch(e){alert(e.message)}} async function importNote(){try{let x=await api('/api/v1/research/topics/'+topicId.value+'/import-personal-note',{method:'POST',body:JSON.stringify({asset_id:asset.value,grant_id:grantId.value})});grantId.value='';alert('已导入证据：'+x.document_id);refresh()}catch(e){alert(e.message)}}
+async function showPage(id,button){document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));document.getElementById(id).classList.add('active');document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));button.classList.add('active');await refresh();if(id==='专题研究')await refreshResearch();}
+async function api(url,opt={}){let r=await fetch(url,{headers:{'Content-Type':'application/json'},...opt});let text=await r.text();let body=text?JSON.parse(text):{};if(!r.ok){let detail=body.detail||text;if(typeof detail==='object')throw Object.assign(new Error(detail.message||'请求失败'),{detail});throw new Error(detail)}return body}
+function statusLabel(s){let map={available:'可用',starting:'正在启动',stopped:'已停止',partial:'部分可用',unavailable:'不可用',failed:'失败'};return map[s]||s}
+function errorMessage(error){let d=error.detail;if(d?.startup_log)return `${error.message}\n\n可重试；启动日志：\n${d.startup_log}`;return error.message}
+async function refresh(){try{let [mods,assets,feedback]=await Promise.all([api('/api/v1/modules'),api('/api/v1/assets'),api('/api/v1/feedback')]);document.querySelector('#modules').innerHTML=mods.map(m=>`<div class="card"><h3>${m.name}</h3><div class="status ${m.health.state}">${statusLabel(m.health.state)}</div><p class="muted">${m.capabilities.join(' · ')}</p>${m.health.diagnostics?.reason?`<p class="muted">最近诊断：${m.health.diagnostics.reason}</p>`:''}<button class="ghost" onclick="openModule('${m.module_id}')">打开</button> ${m.managed?`<button class="ghost" onclick="startModule('${m.module_id}')">启动</button><button class="ghost" onclick="stopModule('${m.module_id}')">停止（仅 PAW 所有）</button>`:''}</div>`).join('');let opts=assets.filter(x=>x.source_module==='personal_notes').map(x=>`<option value="${x.source_asset_id}">${x.source_asset_id}</option>`).join('')||'<option>请先刷新资产</option>';['asset','grantAsset'].forEach(id=>document.getElementById(id).innerHTML=opts);document.querySelector('#assetList').innerHTML=assets.map(a=>`<div class="card"><b>${a.source_asset_id}</b><br><span class="muted">${a.privacy_level||'unknown'} · ${a.status}</span><br><code>${a.content_hash||''}</code></div>`).join('');document.querySelector('#feedbackList').innerHTML=feedback.map(x=>`<div class="card"><b>${x.category}</b> · ${x.status}<br>${x.content}<br><span class="muted">${x.created_at}</span></div>`).join('')}catch(e){console.error(e)}}
+async function refreshResearch(){let topicsNode=document.querySelector('#topics'),docsNode=document.querySelector('#documents');topicsNode.innerHTML='<p class="muted">正在连接专题研究服务…</p>';docsNode.innerHTML='';try{let [topics,docs]=await Promise.all([api('/api/v1/research/topics'),api('/api/v1/research/documents')]);topicsNode.innerHTML='<table><tr><th>ID</th><th>主题</th><th>状态</th></tr>'+topics.map(x=>`<tr><td><code>${x.id}</code></td><td>${x.topic}</td><td>${x.status}</td></tr>`).join('')+'</table>';docsNode.innerHTML='<table><tr><th>标题</th><th>来源</th><th>说明</th></tr>'+docs.filter(x=>x.source_type==='personal_notes_authorized').map(x=>`<tr><td>${x.title}</td><td>${x.source_type}</td><td>历史授权副本；撤销后不会自动删除，且本 Alpha 不会自动纳入 RAG/导出。</td></tr>`).join('')+'</table>'}catch(e){topicsNode.innerHTML=`<p class="notice">专题研究服务不可用：${errorMessage(e)}</p>`}}
+async function startModule(id){try{await api('/api/v1/modules/'+id+'/start',{method:'POST'});await refresh()}catch(e){alert(errorMessage(e))}} async function stopModule(id){try{await api('/api/v1/modules/'+id+'/stop',{method:'POST'});await refresh()}catch(e){alert(errorMessage(e))}}
+async function openModule(id){let target=window.open('about:blank','_blank');try{let m=(await api('/api/v1/modules')).find(x=>x.module_id===id);if(m.health.state!=='available'&&m.managed){await startModule(id);m=(await api('/api/v1/modules')).find(x=>x.module_id===id)}if(m.health.state==='available'){if(target)target.location=m.base_url+m.launch_path;else window.location=m.base_url+m.launch_path}else{if(target)target.close();alert('模块当前不可用：'+statusLabel(m.health.state))}}catch(e){if(target)target.close();alert(errorMessage(e))}}
+async function syncAssets(){try{await api('/api/v1/assets/personal-notes/sync',{method:'POST'});refresh()}catch(e){alert(errorMessage(e))}} async function createTopic(){try{let x=await api('/api/v1/research/topics',{method:'POST',body:JSON.stringify({topic:topic.value,objective:objective.value})});topicId.value=x.id;refreshResearch()}catch(e){alert(errorMessage(e))}} async function importNote(){try{let x=await api('/api/v1/research/topics/'+topicId.value+'/import-personal-note',{method:'POST',body:JSON.stringify({asset_id:asset.value,grant_id:grantId.value})});grantId.value='';alert('已导入证据：'+x.document_id);refreshResearch()}catch(e){alert(errorMessage(e))}}
 async function createGrant(){try{let x=await api('/api/v1/personal-notes/grants',{method:'POST',body:JSON.stringify({owner_token:ownerToken.value,asset_id:grantAsset.value,grantee_module:'research',scope:scope.value,note:'PAW Desktop explicit authorization'})});grantOutput.textContent='Grant 已创建。请复制后仅用于一次明确的 Research 导入：\n'+JSON.stringify(x,null,2)}catch(e){alert(e.message)}} async function revokeGrant(){try{let x=await api('/api/v1/personal-notes/grants/'+revokeGrant.value+'/revoke',{method:'POST',body:JSON.stringify({owner_token:ownerToken.value})});revokeGrant.value='';grantOutput.textContent=JSON.stringify(x,null,2)}catch(e){alert(e.message)}}
 async function submitFeedback(){try{await api('/api/v1/feedback',{method:'POST',body:JSON.stringify({category:feedbackCategory.value,content:feedbackContent.value})});feedbackContent.value='';refresh()}catch(e){alert(e.message)}} async function backup(){try{backupOutput.textContent=JSON.stringify(await api('/api/v1/maintenance/backup',{method:'POST'}),null,2)}catch(e){alert(e.message)}}refresh();
 </script></body></html>'''
@@ -195,4 +228,6 @@ async function submitFeedback(){try{await api('/api/v1/feedback',{method:'POST',
 def run() -> None:
     if settings.host not in {"127.0.0.1", "localhost"}:
         raise RuntimeError("PAW Desktop only supports localhost binding in Alpha.")
-    uvicorn.run(app, host=settings.host, port=settings.port)
+    # pythonw.exe provides no stdout/stderr; Uvicorn's default console log
+    # configuration assumes those streams exist and crashes before binding.
+    uvicorn.run(app, host=settings.host, port=settings.port, log_config=None, access_log=False)

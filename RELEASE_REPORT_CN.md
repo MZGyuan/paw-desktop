@@ -1,4 +1,4 @@
-# PAW V0.1 Alpha 发布报告
+# PAW V0.1.1 Alpha 维护发布报告
 
 发布日期：2026-12-15（Windows 本机）
 
@@ -16,6 +16,10 @@
 - 从工作台显示真实模块状态：可用、已停止、不可用、失败；不会把未完成模块伪装为可用。
 - 打开 Memos；Memos 是个人笔记的日常创建、编辑与保存界面。
 - 按需启动并打开 Personal Notes、Research、Blog、Podcast 的现有本地 Web UI；停止操作仅针对 PAW Desktop 自己启动并记录的进程。
+- 每个模块的启动操作串行化；并发点击、重复打开或并发 Research 请求不会重复创建子进程。若模块端口由非 PAW 进程占用，PAW 会安全失败，绝不按端口停止该进程。
+- Desktop 启动前检测既有健康 PAW Hub，并用 Windows named mutex 避免重复双击快捷方式导致 `7870` 重复绑定。
+- 工作台不再隐式请求或启动 Research；仅进入“专题研究”页面或执行创建/导入操作时才连接/启动 Research。
+- 模块启动错误返回模块名称、可重试状态和启动日志路径的中文诊断；不包含 owner token 或 grant。
 - 同步 Personal Notes 的资产**元数据**到 Shared Integration Core；不自动读取正文。
 - 通过既有 Personal Notes authority 创建/撤销单资产 Research grant；Desktop 不签发也不保存 capability。
 - 通过既有 Research API 使用 `asset_id + grant_id` 导入已明确授权的个人记录；内容 SHA-256 与溯源由既有安全契约验证。
@@ -58,6 +62,7 @@
 ## 实际验收结果
 
 - Desktop Hub：HTTP health `ok`。
+- 维护回归：`python -m compileall -q app tests` 通过；`pytest -q -ra` 为 **13 passed**；`git diff --check` 通过。
 - 中文图形界面：已验证。
 - 桌面快捷方式：已创建。
 - Personal Notes / Research：通过 Desktop 按需启动并均健康。
@@ -69,4 +74,4 @@
 
 ## 已知问题
 
-见 `KNOWN_ISSUES.md`。后续开发将以 Feedback Inbox 的真实日常使用反馈为优先级输入，不会根据单条反馈自动修改生产代码。
+见 `KNOWN_ISSUES.md`。当时正在运行的 PAW Hub 是维护前启动的 `0.1.0-alpha` 进程；请通过桌面快捷方式的下一次启动加载本维护版。后续开发将以 Feedback Inbox 的真实日常使用反馈为优先级输入，不会根据单条反馈自动修改生产代码。

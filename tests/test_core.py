@@ -1,6 +1,9 @@
 from pathlib import Path
 
+import httpx
+
 from app.core import SharedIntegrationCore
+from app import main
 
 
 def test_register_assets_feedback_audit_and_backup(tmp_path: Path):
@@ -15,3 +18,61 @@ def test_register_assets_feedback_audit_and_backup(tmp_path: Path):
     backup = core.backup(tmp_path / "backup.sqlite3")
     assert backup.is_file()
     assert any(item["event_type"] == "desktop.feedback.submitted" for item in core.audits())
+
+
+def test_run_disables_uvicorn_console_logging(monkeypatch):
+    options = {}
+
+    def fake_run(*_args, **kwargs):
+        options.update(kwargs)
+
+    monkeypatch.setattr(main.uvicorn, "run", fake_run)
+    main.run()
+
+    assert options["log_config"] is None
+    assert options["access_log"] is False
+
+
+def test_request_json_bypasses_environment_proxy(monkeypatch):
+    options = {}
+
+    class Response:
+        @staticmethod
+        def raise_for_status():
+            return None
+
+        @staticmethod
+        def json():
+            return {"status": "ok"}
+
+    def fake_request(*_args, **kwargs):
+        options.update(kwargs)
+        return Response()
+
+    monkeypatch.setattr(main.httpx, "request", fake_request)
+
+    assert main.request_json("GET", "http://127.0.0.1:7861/health") == {"status": "ok"}
+    assert options["trust_env"] is False
+
+
+def test_ensure_module_available_starts_stopped_research(monkeypatch):
+    module = {"module_id": "research"}
+    starts = []
+
+    monkeypatch.setattr(main.core, "module", lambda module_id: module if module_id == "research" else None)
+    monkeypatch.setattr(main.lifecycle, "health", lambda _module: {"state": "stopped"})
+    monkeypatch.setattr(main.lifecycle, "start", lambda module_id: starts.append(module_id))
+
+    main.ensure_module_available("research")
+
+    assert starts == ["research"]
+
+
+def test_dashboard_html_defers_research_requests_until_research_page():
+    refresh_start = main.HTML.index("async function refresh()")
+    research_start = main.HTML.index("async function refreshResearch()")
+    refresh_body = main.HTML[refresh_start:research_start]
+
+    assert "/api/v1/research/topics" not in refresh_body
+    assert "/api/v1/research/documents" not in refresh_body
+    assert "if(id==='专题研究')await refreshResearch()" in main.HTML
