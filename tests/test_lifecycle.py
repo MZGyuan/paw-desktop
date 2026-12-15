@@ -89,6 +89,23 @@ def test_start_rejects_disabled_module():
         ModuleLifecycle(DisabledCore()).start("knowledge")
 
 
+def test_disabled_knowledge_is_rejected_before_process_or_port_checks(monkeypatch):
+    class DisabledCore(CoreStub):
+        @staticmethod
+        def module(_module_id):
+            return {
+                "module_id": "knowledge", "enabled": False, "managed": False,
+                "base_url": "http://127.0.0.1:7864", "health_path": "/health",
+            }
+
+    lifecycle = ModuleLifecycle(DisabledCore())
+    monkeypatch.setattr("app.lifecycle.subprocess.Popen", lambda *_args, **_kwargs: pytest.fail("disabled Knowledge must not spawn a process"))
+    monkeypatch.setattr(lifecycle, "health", lambda _module: pytest.fail("disabled Knowledge must not perform a health or port probe before rejection"))
+
+    with pytest.raises(ModuleLifecycleError, match="已禁用"):
+        lifecycle.start("knowledge")
+
+
 def test_concurrent_start_spawns_one_process(monkeypatch, tmp_path):
     class StartCore(CoreStub):
         db_path = tmp_path / "paw.sqlite3"

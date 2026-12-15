@@ -1,9 +1,20 @@
 from pathlib import Path
 
 import httpx
+import pytest
 
 from app.core import SharedIntegrationCore
 from app import main
+
+
+def knowledge_module(*, enabled: int, managed: int) -> dict:
+    return {
+        "module_id": "knowledge", "name": "个人知识库", "base_url": "http://127.0.0.1:7864",
+        "health_path": "/health", "launch_path": "/", "project_path": r"E:\Productivity\Personal_Knowledge_Studio",
+        "python_path": r"E:\Productivity\Personal_Knowledge_Studio\.venv\Scripts\python.exe",
+        "entry_path": r"E:\Productivity\Personal_Knowledge_Studio\run.py", "managed": managed,
+        "enabled": enabled, "authorization_domain": None, "capabilities": ["local_hybrid_retrieval", "rag_fallback"],
+    }
 
 
 def test_register_assets_feedback_audit_and_backup(tmp_path: Path):
@@ -18,6 +29,19 @@ def test_register_assets_feedback_audit_and_backup(tmp_path: Path):
     backup = core.backup(tmp_path / "backup.sqlite3")
     assert backup.is_file()
     assert any(item["event_type"] == "desktop.feedback.submitted" for item in core.audits())
+
+
+def test_seed_modules_reapplies_disabled_unmanaged_knowledge_configuration(tmp_path: Path):
+    core = SharedIntegrationCore(tmp_path / "paw.sqlite3")
+    core.seed_modules([knowledge_module(enabled=1, managed=1)])
+    core.seed_modules([knowledge_module(enabled=0, managed=0)])
+
+    knowledge = core.module("knowledge")
+
+    assert knowledge is not None
+    assert knowledge["enabled"] is False
+    assert knowledge["managed"] is False
+    assert knowledge["base_url"] == "http://127.0.0.1:7864"
 
 
 def test_run_disables_uvicorn_console_logging(monkeypatch):
@@ -66,6 +90,26 @@ def test_ensure_module_available_starts_stopped_research(monkeypatch):
     main.ensure_module_available("research")
 
     assert starts == ["research"]
+
+
+def test_start_module_api_rejects_disabled_knowledge_without_spawning(monkeypatch):
+    from fastapi import HTTPException
+    from app.lifecycle import ModuleLifecycleError
+
+    starts = []
+
+    def reject_start(module_id):
+        starts.append(module_id)
+        raise ModuleLifecycleError(module_id, "模块当前已禁用，PAW Desktop 不会启动它")
+
+    monkeypatch.setattr(main.lifecycle, "start", reject_start)
+
+    with pytest.raises(HTTPException) as error:
+        main.start_module("knowledge")
+
+    assert error.value.status_code == 409
+    assert error.value.detail["module_id"] == "knowledge"
+    assert starts == ["knowledge"]
 
 
 def test_dashboard_html_defers_research_requests_until_research_page():

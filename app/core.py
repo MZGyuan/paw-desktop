@@ -74,7 +74,7 @@ class SharedIntegrationCore:
                 db.execute(
                     """INSERT INTO modules(module_id,name,base_url,health_path,launch_path,project_path,python_path,entry_path,managed,enabled,authorization_domain,capabilities,updated_at)
                     VALUES(:module_id,:name,:base_url,:health_path,:launch_path,:project_path,:python_path,:entry_path,:managed,:enabled,:authorization_domain,:capabilities,:updated_at)
-                    ON CONFLICT(module_id) DO UPDATE SET name=excluded.name,base_url=excluded.base_url,health_path=excluded.health_path,launch_path=excluded.launch_path,project_path=excluded.project_path,python_path=excluded.python_path,entry_path=excluded.entry_path,managed=excluded.managed,authorization_domain=excluded.authorization_domain,capabilities=excluded.capabilities,updated_at=excluded.updated_at""",
+                    ON CONFLICT(module_id) DO UPDATE SET name=excluded.name,base_url=excluded.base_url,health_path=excluded.health_path,launch_path=excluded.launch_path,project_path=excluded.project_path,python_path=excluded.python_path,entry_path=excluded.entry_path,managed=excluded.managed,enabled=excluded.enabled,authorization_domain=excluded.authorization_domain,capabilities=excluded.capabilities,updated_at=excluded.updated_at""",
                     {**item, "capabilities": json.dumps(item["capabilities"], ensure_ascii=False), "updated_at": now()},
                 )
 
