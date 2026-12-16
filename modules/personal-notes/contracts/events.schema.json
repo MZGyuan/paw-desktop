@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PAW Personal Notes Event v1",
+  "type": "object",
+  "required": ["event_id", "event_type", "occurred_at", "module_id", "payload"],
+  "properties": {"event_id": {"type": "string"}, "event_type": {"enum": ["personal_notes.archive.completed", "personal_notes.review.generated", "personal_notes.maintenance.completed", "knowledge.asset.registered"]}, "occurred_at": {"type": "string", "format": "date-time"}, "module_id": {"const": "personal_notes"}, "payload": {"type": "object"}}
+}

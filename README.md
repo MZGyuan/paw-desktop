@@ -1,35 +1,67 @@
-# PAW V0.1.1 Alpha Desktop
+# PAW 0.1.0
 
-本项目是 PAW 的本地中文桌面控制台与最小 Shared Integration Core。
+PAW 是一个 Windows 本地优先的个人工作台 monorepo。它将桌面控制台、证据驱动研究、个人记录适配，以及默认禁用的个人知识源码放在同一份可审计代码库中。
 
-## 日常启动
+## 包含的模块
 
-首次安装：运行 `scripts\setup.ps1`，再运行 `scripts\create-desktop-shortcut.ps1`。
+| 路径 | 模块 | 发布状态 |
+| --- | --- | --- |
+| `apps/desktop` | PAW Desktop Hub | 可用；本地 `127.0.0.1:7870`。 |
+| `modules/research` | AI Research Studio | 可用；本地 `127.0.0.1:7861`。 |
+| `modules/personal-notes` | Personal Notes Studio | 可用；本地 `127.0.0.1:7863`，需要用户自行配置 Memos。 |
+| `modules/personal-knowledge` | Personal Knowledge Studio | 源码已包含，实验性且 **PAW 默认禁用**；其独立端口是 `127.0.0.1:7864`。 |
 
-以后直接双击桌面上的 **PAW V0.1 Alpha**。若安装 PyWebView，会显示独立窗口；当前 Windows fallback 会优先以 Microsoft Edge `--app` 模式显示独立应用窗口。两种模式都不需要 VS Code 或终端进行日常使用。重复双击快捷方式会复用已健康的 PAW Hub，不会再次绑定 `7870`。
+Blog、Podcast 和日常任务不在此版本中作为已实现的源码模块发布。Desktop 可能显示这些可选本地集成入口，但不会将其宣传为 PAW 0.1.0 的完整内置实现。
 
-## 数据边界
+## 安全与数据边界
 
-- 桌面数据：`E:\Productivity\PAW_Desktop_Data`。
-- Personal Notes/Memos、Research 和其他模块保留各自原数据目录。
-- Desktop 不保存 owner token 或 capability grant；它们仅在当前授权请求中转发给既有 Personal Notes/Research 安全契约。
-- Grant 撤销阻止未来访问；不自动删除已获授权导入的 Research 历史副本。Alpha 禁止自动将这些历史副本加入 RAG/导出路径。
+- 服务仅支持 localhost 绑定；不提交 `.env`、token、SQLite 数据、日志、备份、运行缓存或虚拟环境。
+- Personal Notes 是授权与撤销的唯一权威。Desktop 不持久化 owner token 或 capability grant。
+- Research 仅通过显式 grant 导入单一 Personal Notes 资产；已撤销 grant 阻止未来读取。
+- Personal Knowledge Studio 的 `knowledge.enabled=0` 和 `knowledge.managed=0` 是发布保护：PAW 不启动它，也不会在启动前探测它的端口。
+- PKS 的独立撤销测试验证撤销后导入内容会被隔离，并从检索、引用、回顾和派生内容路径移除；这不构成启用 PAW Knowledge 的授权。
 
-## Recovery
+## 安装与运行
 
-发布前恢复快照位于 `E:\Productivity\PAW_Recovery\pre_alpha_20261215_101405`，包含 SHA-256 清单和 `RECOVERY.md`。
+要求：Windows、Python 3.11–3.14、PowerShell。首次安装：
 
-## 当前实际功能
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\setup.ps1
+```
 
-- 打开 Memos、个人记录、专题研究、Blog、Podcast 的本地界面；按需启动 Personal Notes、Research、Blog、Podcast（仅停止 PAW 自己启动的进程）。
-- 模块启动按模块串行化：重复点击、Research 并行请求或并发打开不会重复创建同一个模块进程。若端口由其他进程占用，PAW 不会停止该进程，而会报告失败和启动日志位置。
-- 工作台刷新只读取模块、资产和反馈状态；Research 会在进入“专题研究”页面或执行研究操作时按需连接/启动。
-- 同步 Personal Notes 资产元数据，创建/撤销既有 Personal Notes authority 的 Research grant，并把单一资产导入 Research。
-- 反馈 Inbox、Markdown/JSON 导出、Desktop SQLite 备份、真实模块健康状态。
-- Personal Knowledge Studio 因端口/授权边界尚未完成而不自动启动；日常任务模块未实现。
+该命令为每个模块建立独立虚拟环境，并仅在缺失时从各自 `.env.example` 创建本地 `.env`。填写 Personal Notes 的本地 Memos 配置后，可启动 Desktop：
 
-## 诊断
+```powershell
+.\scripts\run-desktop.ps1
+```
 
-- Desktop 启动日志：`E:\Productivity\PAW_Desktop_Data\logs\desktop-startup.log`。
-- 模块启动日志：`E:\Productivity\PAW_Desktop_Data\logs\module-<module_id>-startup.log`。
-- 模块启动失败时，界面会显示中文原因和日志路径；日志不会记录 owner token 或 capability grant。
+访问 `http://127.0.0.1:7870`。Desktop 会按需启动同仓库中的 Research 和 Personal Notes；它不会管理或启动 Knowledge。
+
+## 验证与发布前检查
+
+运行四个模块的测试：
+
+```powershell
+.\scripts\test-all.ps1
+```
+
+完整预检还会运行 PKS 与 Personal Notes 的隔离真实进程撤销 E2E：
+
+```powershell
+.\scripts\release-preflight.ps1
+```
+
+成功标识为 `PAW_0_1_0_PREFLIGHT_PASS`。预检通过不会改变 Knowledge 的默认禁用状态。
+
+## 目录布局
+
+```text
+apps/desktop/                 PAW Desktop Hub
+modules/research/             AI Research Studio
+modules/personal-notes/       Personal Notes Studio
+modules/personal-knowledge/   Experimental, disabled-by-default Knowledge source
+scripts/                      Monorepo setup, test, desktop run, release preflight
+```
+
+每个模块保留独立 `pyproject.toml`、测试、文档和运行脚本，避免原有 `app` / `sdk` Python 包名相互冲突。

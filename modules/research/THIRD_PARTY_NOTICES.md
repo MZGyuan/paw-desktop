@@ -1,0 +1,2 @@
+# Third-party notices
+Runtime dependencies are declared in `pyproject.toml`. Their exact installed versions and licenses must be recorded after successful installation. AI Research Studio includes no vendored third-party source.

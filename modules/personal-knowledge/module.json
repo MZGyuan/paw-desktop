@@ -1,0 +1,17 @@
+{
+  "module_id": "knowledge",
+  "module_name": "Personal Knowledge Studio",
+  "module_version": "0.1.0",
+  "api_version": "v1",
+  "description": "Local-first, privacy-first shared knowledge infrastructure for PAW.",
+  "entry_point": "run.py",
+  "startup_command": "scripts\\run.ps1",
+  "default_host": "127.0.0.1",
+  "configurable_port": 7864,
+  "health_endpoint": "/health",
+  "api_documentation_endpoint": "/api/docs",
+  "capabilities": ["knowledge_assets", "local_hybrid_retrieval", "citations", "rag_fallback", "periodic_review", "incremental_indexing"],
+  "supported_input_types": ["markdown", "text", "pdf", "docx", "html", "json", "podcast_transcript"],
+  "emitted_event_types": ["knowledge.asset.registered", "knowledge.asset.updated", "knowledge.asset.removed", "knowledge.index.started", "knowledge.index.completed", "knowledge.index.failed", "knowledge.source.synced", "knowledge.review.completed", "knowledge.permission.changed"],
+  "required_permissions": ["local_filesystem", "explicit_external_ai_authorization"]
+}

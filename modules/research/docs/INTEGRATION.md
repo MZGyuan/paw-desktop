@@ -1,0 +1,2 @@
+# PAW integration
+Manifest: `module.json`; health: `GET /health`; OpenAPI: `/api/openapi.json`. Events are stored in SQLite table `events`, each with UUID-like ID, type, schema version, correlation ID and JSON payload for idempotent future delivery. Podcast handoff is represented by Markdown report plus asset metadata; a dedicated Podcast package adapter remains pending confirmation of Podcast Studio input schema.

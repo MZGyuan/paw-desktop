@@ -1,0 +1,1 @@
+"""Personal Notes Studio application package."""

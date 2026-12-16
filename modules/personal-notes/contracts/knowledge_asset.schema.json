@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PAW Personal Notes KnowledgeAsset v1",
+  "type": "object",
+  "required": ["asset_id", "source_note_id", "document_id", "schema_version", "title", "source_module", "source_type", "author_type", "original_file_path", "content_hash", "privacy_level", "version", "index_status", "provenance"],
+  "properties": {
+    "asset_id": {"type": "string"}, "source_note_id": {"type": "string"}, "document_id": {"type": "string"}, "schema_version": {"const": "1.0"}, "title": {"type": "string"}, "source_module": {"const": "personal_notes"}, "source_type": {"type": "string"}, "author_type": {"enum": ["human", "ai"]}, "original_file_path": {"type": "string"}, "content_hash": {"pattern": "^[a-f0-9]{64}$"}, "privacy_level": {"enum": ["private", "restricted", "internal"]}, "version": {"type": "integer", "minimum": 1}, "index_status": {"type": "string"}, "provenance": {"type": "object"}
+  }
+}

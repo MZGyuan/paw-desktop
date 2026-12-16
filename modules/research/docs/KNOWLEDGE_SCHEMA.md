@@ -1,0 +1,2 @@
+# KnowledgeAsset 1.0
+`asset_id`, `document_id`, `schema_version`, `title`, `source_type`, `source_module`, `source_url`, timestamps, language, topics, paths, `content_hash`, `mime_type`, privacy level, parent/evidence IDs, version, index status and provenance are the intended portable contract. V0.1 persists source provenance/hash/path in `documents` and exposes minimum asset metadata at `/api/v1/knowledge/assets`.

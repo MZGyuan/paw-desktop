@@ -12,3 +12,9 @@ backups/
 feedback/
 *.log
 *.egg-info/
+*.pid
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.pyo
+engine/

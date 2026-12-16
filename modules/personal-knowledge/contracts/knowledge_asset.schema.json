@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PAW KnowledgeAsset 1.0",
+  "type": "object",
+  "required": ["asset_id", "document_id", "schema_version", "source_module", "source_type", "title", "privacy_level", "version", "index_status", "provenance"],
+  "properties": {
+    "asset_id": {"type": "string"}, "source_asset_id": {"type": "string"}, "document_id": {"type": "string"},
+    "schema_version": {"const": "1.0"}, "source_module": {"type": "string"}, "source_type": {"type": "string"}, "title": {"type": "string"},
+    "privacy_level": {"enum": ["private", "restricted", "internal", "public"]}, "access_permissions": {"type": "array", "items": {"type": "string"}},
+    "original_file_uri": {"type": "string"}, "content_hash": {"type": "string"}, "version": {"type": "string"},
+    "index_status": {"type": "string"}, "provenance": {"type": "object"}
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "module_id": "research",
+  "module_name": "AI Research Studio",
+  "module_version": "0.1.0",
+  "api_version": "v1",
+  "description": "Local-first, evidence-based research module.",
+  "entry_point": "run.py",
+  "startup_command": "scripts\\run.ps1",
+  "default_host": "127.0.0.1",
+  "configurable_port": 7861,
+  "health_endpoint": "/health",
+  "api_documentation_endpoint": "/api/docs",
+  "capabilities": ["topic_research", "incremental_research", "document_archiving", "authorized_personal_notes_import", "reports", "scheduling", "knowledge_assets"],
+  "supported_input_types": ["research_topic", "markdown", "text"],
+  "supported_output_types": ["markdown_report", "research_package_json", "knowledge_asset_json"],
+  "emitted_event_types": ["research.topic.created", "research.run.started", "research.run.completed", "research.run.failed", "research.document.archived", "research.personal_notes.imported", "research.personal_notes.import_failed", "research.report.generated", "knowledge.asset.registered"],
+  "required_permissions": ["local_filesystem", "optional_network_access"],
+  "knowledge_asset_types": ["research_document", "research_report", "research_package"]
+}

@@ -1,0 +1,19 @@
+{
+  "module_id": "personal_notes",
+  "module_name": "Personal Notes Studio",
+  "module_version": "0.1.0",
+  "api_version": "v1",
+  "description": "Local-first PAW personal knowledge, Memos integration, archival, and review module.",
+  "entry_point": "run.py",
+  "startup_command": "scripts\\run.ps1",
+  "default_host": "127.0.0.1",
+  "configurable_port": 7863,
+  "health_endpoint": "/health",
+  "api_documentation_endpoint": "/api/docs",
+  "capabilities": ["memos_adapter", "knowledge_asset_export", "incremental_archive", "periodic_review", "maintenance", "local_search"],
+  "supported_input_types": ["markdown", "text", "memos_note", "attachment"],
+  "supported_output_types": ["markdown", "knowledge_asset_json", "review_report_json"],
+  "emitted_event_types": ["personal_notes.archive.completed", "personal_notes.review.generated", "personal_notes.maintenance.completed", "knowledge.asset.registered"],
+  "required_permissions": ["local_filesystem", "optional_localhost_network_access", "explicit_external_ai_authorization"],
+  "knowledge_asset_types": ["human_authored_note", "note_revision", "note_attachment", "ai_organization_suggestion", "periodic_review"]
+}
